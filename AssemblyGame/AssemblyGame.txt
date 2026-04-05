@@ -1,0 +1,615 @@
+;======================================
+; Nikola Severov - 89231138
+;======================================
+
+JMP main
+JMP isr
+
+;======================================
+; initializing the vsync and keypress 
+; interrupts
+;======================================
+
+vsync: 
+	DW 0
+keypress:
+	DW 0
+
+;======================================
+; ISR function 
+; - The graphics card has higher 
+;	priority
+; - The keyboard has lower priority
+;======================================
+
+isr:
+	PUSH A
+    IN 1
+    CMP A, 4
+    JNE isr_keyboard
+    MOV [vsync], 1
+    MOV A, 4
+    OUT 2
+    JMP isr_return
+    
+isr_keyboard:
+	IN 5
+    AND A, 1
+    CMP A, 1
+    JNE end_keyboard_interrupt
+    MOV [keypress], 1
+    
+    end_keyboard_interrupt:
+    	IN 6
+    	MOV A, 1
+        OUT 2
+    
+isr_return:
+    POP A
+    IRET
+        
+;======================================
+; wait_next_frame function
+; - function for waiting for the next 
+;	video interrupt
+;======================================
+        
+wait_next_frame:
+	PUSH A
+	wait_next_frame_loop:
+    	MOV A, [vsync]
+        CMP A, 0
+        JE wait_next_frame_loop
+        MOV [vsync], 0
+        POP A
+        RET
+
+;======================================
+; process_input and process_input_start
+; functions
+; - one is the general function for 
+;	movement
+; - the other is for the screen freeze
+;	at the start of the game
+;======================================
+
+process_input:
+	PUSH A
+    MOV A, [keypress]
+    CMP A, 1
+    JNE no_keypress
+    CALL movement
+    
+    no_keypress:
+    	MOV [keypress], 0
+    	POP A
+        RET
+        
+process_input_start:
+	PUSH A
+    MOV A, [keypress]
+    CMP A, 1
+    JNE no_keypress_start
+    	JMP game_loop
+    
+    no_keypress_start:
+    	MOV [keypress], 0
+    	POP A
+        RET
+
+;======================================
+; Global Variables
+;======================================
+
+position:
+	DB 0x71
+    DB 0xC0
+    
+v_scroll:
+	DW 1280
+    
+print_position:
+	DW 0x1000
+    
+str_title:
+    DB "_KnightGame_\x00"
+    
+str_loss:
+	DB "You Died...\x00"
+
+walls:
+wall_1:
+	DB 0
+wall_2:
+    DB 0
+wall_3:
+    DB 0
+    DB 0
+    DB 0
+    DB 0
+    DB 0
+    DB 0
+wall_9:
+    DB 0
+wall_10:
+    DB 0
+wall_11:
+	DB 0
+
+;======================================
+; Initializing sprites
+;======================================
+
+knight_outline:
+    DB "\x00\x00\x07\xF8\x04\x04\x08\x02\x1B\xFF\x15\x55\x15\x55\x15\x55"
+    DB "\x17\xFF\x10\x02\x10\x02\x10\x02\x10\x02\x10\x02\x0F\xFC\x06\x18"  
+    
+knight_gray:
+    DB "\x00\x00\x00\x00\x03\xF8\x07\xFC\x04\x00\x0A\xAA\x0A\xAA\x0A\xAA"
+    DB "\x08\x00\x0F\xFC\x0F\xFC\x0F\xFC\x0F\xFC\x0F\xFC\x00\x00\x00\x00" 
+        
+knight_red:
+    DB "\x70\x00\xF8\x00\xF8\x00\xF8\x00\xF0\x00\x40\x00\x00\x00\x00\x00"
+    DB "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    
+fire:
+    DB "\x00\x80\x24\xA4\x2D\xAC\x9D\xFA\x59\xDC\x5F\xD9\x5F\xFE\x7F\xFE"
+    DB "\x7F\xFE\x7F\xFE\x7F\xFE\x3F\xFC\x3F\xFC\x0F\xF8\x07\xF0\x00\x00"
+    
+
+;======================================
+; draw_assets function
+; Accumulation function that is used for
+; calling the loading function for 
+; loading the sprites into the VRAM
+;======================================
+
+draw_assets:
+	CALL draw_knight_outline
+    CALL draw_knight_gray
+    CALL draw_knight_red
+	CALL draw_fire
+    RET
+
+;======================================
+; The loading VRAM functions 
+; - draw_knight_outline
+;======================================
+
+draw_knight_outline:
+    PUSH A
+    
+    MOV C, knight_outline
+    MOV D, 0x8820
+    MOV B, 16
+    load_loop1:
+    	CMP B, 0
+    	JE load_break1
+    	MOV A, D
+    	OUT 8
+    	MOV A, [C]
+    	OUT 9
+    	DEC B
+    	ADD C, 2
+    	ADD D, 2
+    	JMP load_loop1
+	load_break1:
+    POP A
+    RET
+
+;======================================
+; - draw_knight_gray
+;======================================
+
+draw_knight_gray:
+    PUSH A
+    
+    MOV C, knight_gray
+    MOV D, 0x8860
+    MOV B, 16
+    load_loop2:
+    	CMP B, 0
+    	JE load_break2
+    	MOV A, D
+    	OUT 8
+    	MOV A, [C]
+    	OUT 9
+    	DEC B
+    	ADD C, 2
+    	ADD D, 2
+    	JMP load_loop2
+	load_break2:
+    POP A
+    RET
+
+;======================================
+; - draw_knight_red
+;======================================
+
+draw_knight_red:
+    PUSH A
+    
+    MOV C, knight_red
+    MOV D, 0x8880
+    MOV B, 16
+    load_loop3:
+    	CMP B, 0
+    	JE load_break3
+    	MOV A, D
+    	OUT 8
+    	MOV A, [C]
+    	OUT 9
+    	DEC B
+    	ADD C, 2
+    	ADD D, 2
+    	JMP load_loop3
+	load_break3:
+    POP A
+    RET
+    
+;======================================
+; - draw_fire
+;======================================
+
+draw_fire:
+	PUSH A
+    
+    MOV C, fire
+    MOV D, 0x8840
+    MOV B, 16
+    load_loop4:
+    	CMP B, 0
+    	JE load_break4
+    	MOV A, D
+    	OUT 8
+    	MOV A, [C]
+    	OUT 9
+    	DEC B
+    	ADD C, 2
+    	ADD D, 2
+    	JMP load_loop4
+	load_break4:
+    POP A
+    RET
+
+;======================================
+; draw_sprite function
+; A general function to draw the player
+; sprite on the screen, it is used more
+; so it doesnt lag the system
+;======================================
+
+draw_sprite:
+	PUSH A
+    
+    ; knight outline
+	MOV A, 0xA306
+    OUT 8
+    MOV A, 0x4149
+    OUT 9
+    
+    MOV A, 0xA308
+    OUT 8
+    MOV A, [position]				
+    OUT 9
+    
+    ; knight gray
+    MOV A, 0xA30A
+    OUT 8
+    MOV A, 0x4392
+    OUT 9
+    
+    MOV A, 0xA30C
+    OUT 8
+    MOV A, [position]				
+    OUT 9
+    
+    ; knight red
+    MOV A, 0xA30E
+    OUT 8
+    MOV A, 0x44A0
+    OUT 9
+    
+    ; knight position 
+    MOV A, 0xA310
+    OUT 8
+    MOV A, [position]				
+    OUT 9
+    
+    POP A
+    RET
+
+;======================================
+; generate_random_walls function
+; Used for getting a random number between
+; 0 and 12, that is stored in an array
+; named 'walls'
+;======================================
+
+generate_random_walls:
+	PUSH A
+    MOV C, 8
+    MOV D, walls
+    generate_random_walls_loop:
+    	CMP C, 0
+        JE generate_last_two_walls
+        IN 10
+        AND A, 0x000F
+        CMPB AL, 2
+        JBE no_subtract
+        SUBB AL, 3
+        
+        no_subtract:
+        MOVB [D], AL
+        
+        DEC C
+        INC D
+    	JMP generate_random_walls_loop
+        
+        generate_last_two_walls:
+        	MOVB AH, [wall_1]
+            MOVB AL, [wall_2]
+            
+            MOVB [wall_9], AH
+            MOVB [wall_10], AL  
+            
+            MOVB AH, [wall_3]
+            MOVB [wall_11], AH
+    POP A
+    RET
+    
+;======================================
+; draw_map function
+; Draws the map on the VRAM
+;======================================
+    
+draw_map:
+	PUSH A
+    
+    MOV C, str_title 
+	MOV D, 0x5604 
+	draw_map_str_loop:
+		MOV A, D 
+		OUT 8 
+    	MOV A, 0
+    	OUT 9
+    	MOV A, D 
+		OUT 8 
+		MOVB AH, [C] 
+		CMPB AH, 0 
+		JE draw_map_str_break 
+		MOVB AL, 0xE8 
+		OUT 9 
+		INC C 
+		ADD D, 2 
+		JMP draw_map_str_loop
+	draw_map_str_break:
+    
+		MOV D, 0x0000
+		MOV C, walls
+    
+    draw_map_loop:
+        MOVB BH, [C]
+        draw_map_loop_left:
+        	MOV A, D
+        	OUT 8
+		
+        	CMP B, 0
+        	JE draw_map_empty
+          
+        	MOVB AH, 'B'
+            MOVB AL, 0xE8
+            OUT 9
+            
+        	DECB BH
+            ADDB DL, 2
+        	JMP draw_map_loop_left
+
+		draw_map_empty:
+            ADD D, 8
+            draw_map_loop_right:
+            	MOV A, D
+                OUT 8
+                
+                CMPB DL, 0x20
+                JAE next_row
+                
+        		MOVB AH, 'B'
+            	MOVB AL, 0xE8
+                OUT 9
+                
+                ADDB DL, 2
+                JMP draw_map_loop_right
+                
+                next_row:
+					INC C
+                	ADDB DH, 8
+					MOVB DL, 0
+		            CMPB DH, 80
+                    JAE draw_map_return
+	
+    JMP draw_map_loop
+    draw_map_return:
+	POP A
+    RET
+    
+;======================================
+; scroll_map function
+; Function used to scroll trought the
+; map using the vertical scroll
+;======================================
+
+scroll_map:
+	PUSH A
+    
+    MOV A, 0xA304
+    OUT 8
+    MOV A, [v_scroll]
+    OUT 9
+    
+    SUB A, 2
+    CMP A, 0
+    JA scroll_map_ret
+    MOV A, 1024
+    
+    scroll_map_ret:
+    MOV [v_scroll], A
+    POP A
+    RET
+
+;======================================
+; movement function
+; Function called by the process_input
+; function. It recognizes the inputs and
+; changes the current position of the
+; player sprite
+;======================================
+
+movement:
+	PUSH A
+	
+    IN 6
+    CMP A, 0x0061
+    JE inputA
+    CMP A, 0x0064
+    JE inputD
+    CMP A, 0x0073
+    JE inputS
+    CMP A, 0x0077
+    JE inputW
+    
+    end_movement:
+        MOV [position], D
+    	POP A
+    	RET
+            
+    ; 0061 - A
+    ; 0064 - D
+    ; 0073 - S
+    ; 0077 - W
+    
+    inputA:
+    	MOV D, [position]
+        SUBB DH, 16
+        JMP end_movement
+    inputD:
+    	MOV D, [position]
+        ADDB DH, 16
+        JMP end_movement
+    inputS:
+    	MOV D, [position]
+        ADDB DL, 16
+        JMP end_movement
+    inputW:
+    	MOV D, [position]
+        SUBB DL, 16
+        JMP end_movement
+    
+    POP A
+    RET
+
+;======================================
+; check_collision function
+; A function used for checking if the 
+; player has colided with any firewall
+;======================================
+
+check_collision:
+	PUSH A
+    MOV B, [position]						; position of player -> B
+    MOV A, [v_scroll]						; current v_scroll -> A
+    AND B, 0x00FF							; mask out the y value of the player
+    ADD A, B								; add it to the vscroll
+    ;ADD A, 8								; add 8 so it in the center of the sprite
+    SUB A, 16								; sub a tile to get the exact location of the fire tiles
+    CMP A, 1152								; the first screen is empty
+    JA check_collision_false
+    
+    AND A, 0x007F							; mask last 7 bits to get exact location of the player relative to the next firewall
+    CMP A, 112								; the first 112 bits are safe
+    JB check_collision_false
+    
+    MOV C, [v_scroll]						; current v_scroll -> C
+    ADD C, B								; adding the current y of the player
+    SHR C, 7								; divide by 128 to get exact number of wall
+    
+    MOV A, walls							; a pointer to the length of the walls -> A
+    ADD A, C								; adding them to get the adress of the length of the wall needed
+    MOVB DL, [A]							; getting the width of the firewall into DL
+    SHLB DL, 4								; mul by 16 to get exact pixel value
+    
+    MOV B, [position]						; getting the exact position of the player (last in B was the masked y value)
+    CMPB BH, DL								; comparing the x value of the player and the x value of the walls
+    JBE check_collision_true
+    
+    ADDB DL, 64								; adding the gap between the firewalls
+    ;ADDB BH, 8      						; getting the middle of the sprite
+    CMPB BH, DL								; comparing the x value of the player and the x value of the walls again
+    JBE check_collision_false
+    
+    check_collision_true:
+    JMP end_game
+    
+    check_collision_false:
+    POP A
+    RET
+
+;======================================
+; display_write function
+; Used to write the "You Died..." text
+; in the text display 
+;======================================
+
+display_write:
+	PUSH A
+    MOV A, str_loss
+    MOV B, 0x1000
+	display_write_loop:
+        MOVB CL, [A]
+    	CMPB CL, 0
+        JE display_write_return
+    	MOVB [B], CL
+        INC B
+        INC A
+    	JMP display_write_loop
+	display_write_return:
+    POP A
+    RET
+    
+
+;======================================
+;======================================
+
+main:
+	MOV SP, 0x0FFF
+    
+    MOV A, 1
+    OUT 7
+    
+    CALL draw_sprite
+    CALL generate_random_walls
+    CALL draw_map
+    CALL scroll_map
+    
+    CALL draw_assets
+    
+    MOV A, 5
+    OUT 0
+    STI
+    
+    loading_screen:
+		CALL process_input_start        
+    	JMP loading_screen
+    
+    
+    game_loop:
+    	CALL process_input
+        CALL check_collision
+        CALL draw_sprite
+        CALL scroll_map
+        CALL wait_next_frame
+    	JMP game_loop
+        
+end_game:
+	CALL display_write
+	HLT
